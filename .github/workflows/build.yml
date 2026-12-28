@@ -1,3 +1,4 @@
+```yaml
 name: Build Mod
 
 on:
@@ -23,64 +24,16 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Install dependencies
+      - name: Install Mono
         run: |
           sudo apt-get update
-          sudo apt-get install -y mono-devel unzip curl
+          sudo apt-get install -y mono-devel
 
-      - name: Download ModdingAPI
-        run: |
-          mkdir -p Libs
-          MODDING_URL="https://github.com/hk-modding/api/releases/download/1.5.78.11833-77/moddingapi.v77.windows.zip"
-          curl -fL "$MODDING_URL" -o ModdingAPI.zip
-          unzip -o ModdingAPI.zip -d ModdingAPIExtracted
-          find ModdingAPIExtracted -name "*.dll" -exec cp {} Libs/ \;
-          echo "DLLs downloaded:"
-          ls -la Libs/
-
-      - name: Generate project file
-        run: |
-          python3 <<'PY'
-          import glob
-          import os
-
-          dlls = glob.glob("Libs/*.dll")
-
-          if not dlls:
-              raise SystemExit("ERROR: No se han encontrado DLLs de ModdingAPI.")
-
-          references = "\n".join(
-              f'''    <Reference Include="{os.path.basename(d)[:-4]}">
-                <HintPath>{d}</HintPath>
-                <Private>false</Private>
-              </Reference>'''
-              for d in dlls
-          )
-
-          project = f'''<Project Sdk="Microsoft.NET.Sdk">
-            <PropertyGroup>
-              <TargetFramework>net472</TargetFramework>
-              <LangVersion>9.0</LangVersion>
-              <AssemblyName>HollowKnightHKMPMod</AssemblyName>
-              <RootNamespace>HollowKnightHKMPMod</RootNamespace>
-              <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-            </PropertyGroup>
-            <ItemGroup>
-          {references}
-            </ItemGroup>
-            <ItemGroup>
-              <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All" />
-            </ItemGroup>
-          </Project>'''
-
-          with open("HollowKnightHKMPMod.csproj", "w") as f:
-              f.write(project)
-
-          print(f"Proyecto generado. DLLs encontradas: {len(dlls)}")
-          PY
+      - name: Restore dependencies
+        run: dotnet restore HollowKnightHKMPMod.csproj
 
       - name: Build mod
-        run: dotnet build HollowKnightHKMPMod.csproj --configuration Release
+        run: dotnet build HollowKnightHKMPMod.csproj --configuration Release --no-restore
 
       - name: Upload DLL
         uses: actions/upload-artifact@v4
@@ -88,3 +41,4 @@ jobs:
           name: HollowKnightHKMPMod
           path: bin/Release/net472/HollowKnightHKMPMod.dll
           if-no-files-found: error
+```
