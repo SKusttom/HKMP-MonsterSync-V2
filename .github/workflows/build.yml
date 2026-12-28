@@ -1,80 +1,90 @@
 name: Build Mod
+
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  workflow_dispatch:
+
 permissions:
-  contents: write
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-    - uses: actions/checkout@v4
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v4
-      with:
-        dotnet-version: '8.0.x'
-    - name: Install Mono
-      run: sudo apt-get install -y mono-devel
-    - name: Download ModdingAPI
-      run: |
-        mkdir -p Libs
-        MODDING_URL=$(curl -s https://api.github.com/repos/hk-modding/api/releases/latest \
-          | grep "browser_download_url" \
-          | grep -i "windows" \
-          | cut -d '"' -f 4 | head -1)
-        echo "ModdingAPI URL: $MODDING_URL"
-        curl -L "$MODDING_URL" -o ModdingAPI.zip
-        unzip -o ModdingAPI.zip -d ModdingAPIExtracted
-        find ModdingAPIExtracted -name "*.dll" | while read f; do
-          echo "Found: $f"
-          cp "$f" Libs/
-        done
-        echo "=== Libs after ModdingAPI ==="
-        ls -la Libs/
-    - name: Generate csproj
-      run: |
-        python3 << 'PYEOF'
-        import os
-        import glob
-        dlls = glob.glob('Libs/*.dll')
-        refs = '\n'.join(
-            f'    <Reference Include="{os.path.basename(d)[:-4]}">'
-            f'<HintPath>{d}</HintPath>'
-            f'<Private>false</Private></Reference>'
-            for d in dlls
-        )
-        csproj = f'''<Project Sdk="Microsoft.NET.Sdk">
-          <PropertyGroup>
-            <TargetFramework>net472</TargetFramework>
-            <LangVersion>9.0</LangVersion>
-            <AssemblyTitle>HollowKnightHKMPMod</AssemblyTitle>
-            <AssemblyVersion>1.0.0</AssemblyVersion>
-          </PropertyGroup>
-          <ItemGroup>
-        {refs}
-          </ItemGroup>
-          <ItemGroup>
-            <PackageReference Include="HKMP" Version="*" />
-          </ItemGroup>
-        </Project>'''
-        with open('HollowKnightHKMPMod.csproj', 'w') as f:
-            f.write(csproj)
-        print("=== Generated csproj ===")
-        print(csproj)
-        print(f"=== Referenced {len(dlls)} DLLs ===")
-        for d in dlls:
-            print(d)
-        PYEOF
-    - name: Build
-      run: dotnet build --configuration Release
-    - name: Upload DLL artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: HollowKnightHKMPMod
-        path: "**/HollowKnightHKMPMod.dll"
-        if-no-files-found: error
-# Trigger build
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mono-devel unzip curl
+
+      - name: Download ModdingAPI
+        run: |
+          mkdir -p Libs
+          MODDING_URL="https://github.com/hk-modding/api/releases/download/1.5.78.11833-77/moddingapi.v77.windows.zip"
+          curl -fL "$MODDING_URL" -o ModdingAPI.zip
+          unzip -o ModdingAPI.zip -d ModdingAPIExtracted
+          find ModdingAPIExtracted -name "*.dll" -exec cp {} Libs/ \;
+          echo "DLLs downloaded:"
+          ls -la Libs/
+
+      - name: Generate project file
+        run: |
+          python3 <<'PY'
+          import glob
+          import os
+
+          dlls = glob.glob("Libs/*.dll")
+
+          if not dlls:
+              raise SystemExit("ERROR: No se han encontrado DLLs de ModdingAPI.")
+
+          references = "\n".join(
+              f'''    <Reference Include="{os.path.basename(d)[:-4]}">
+                <HintPath>{d}</HintPath>
+                <Private>false</Private>
+              </Reference>'''
+              for d in dlls
+          )
+
+          project = f'''<Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>net472</TargetFramework>
+              <LangVersion>9.0</LangVersion>
+              <AssemblyName>HollowKnightHKMPMod</AssemblyName>
+              <RootNamespace>HollowKnightHKMPMod</RootNamespace>
+              <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+            </PropertyGroup>
+            <ItemGroup>
+          {references}
+            </ItemGroup>
+            <ItemGroup>
+              <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All" />
+            </ItemGroup>
+          </Project>'''
+
+          with open("HollowKnightHKMPMod.csproj", "w") as f:
+              f.write(project)
+
+          print(f"Proyecto generado. DLLs encontradas: {len(dlls)}")
+          PY
+
+      - name: Build mod
+        run: dotnet build HollowKnightHKMPMod.csproj --configuration Release
+
+      - name: Upload DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: HollowKnightHKMPMod
+          path: bin/Release/net472/HollowKnightHKMPMod.dll
+          if-no-files-found: error
